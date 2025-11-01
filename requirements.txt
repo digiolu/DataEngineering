@@ -1,0 +1,7 @@
+duckdb
+pandas
+numpy
+streamlit
+altair
+matplotlib
+geopandas

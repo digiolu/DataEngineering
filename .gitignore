@@ -1,3 +1,7 @@
 yellow_tripdata_2025-02.parquet
 /mapdata
 /Data
+/taxi.duckdb
+/taxi.duckdb.wal
+/venv
+/.vscode
