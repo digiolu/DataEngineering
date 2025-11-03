@@ -15,7 +15,6 @@ from shapely.geometry import Polygon as ShapelyPolygon, MultiPolygon
 from src.usecases.avg_trip_duration import get_avg_trip_duration
 from src.usecases.frequent_routes   import get_frequent_routes
 
-
 st.set_page_config(page_title="Taxi Data Dashboard (Combined)", page_icon="🚖", layout="wide")
 st.title("🚖Taxi Data Dashboard")
 
