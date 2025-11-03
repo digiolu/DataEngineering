@@ -10,10 +10,13 @@ from matplotlib.patches import Polygon as MplPolygon
 from matplotlib.collections import PatchCollection
 from shapely import from_wkt
 from shapely.geometry import Polygon as ShapelyPolygon, MultiPolygon
+import matplotlib.patheffects as pe
+from shapely.geometry import Polygon, MultiPolygon
 
 
 from src.usecases.avg_trip_duration import get_avg_trip_duration
 from src.usecases.frequent_routes   import get_frequent_routes
+
 
 st.set_page_config(page_title="Taxi Data Dashboard (Combined)", page_icon="🚖", layout="wide")
 st.title("🚖Taxi Data Dashboard")
@@ -274,34 +277,56 @@ with tab3:
                 c = g.centroid
                 ax.text(c.x, c.y, str(int(row["LocationID"])), ha="center", va="center", fontsize=6, color="black")
 
-        if top_n_labels and top_n_labels > 0:
-            top = dfz.dropna(subset=["metric"]).sort_values("metric", ascending=False).head(int(top_n_labels))
-            for _, row in top.iterrows():
-                g = row["geometry"].centroid
-                ax.annotate(f"{int(row['LocationID'])}\n{row['metric']:.2f}",
-                            xy=(g.x, g.y), xytext=(2, 2),
-                            textcoords="offset points", fontsize=8, weight="bold", color="black")
+if top_n_labels and int(top_n_labels) > 0:
+    top = (
+        dfz.dropna(subset=["metric"])
+           .sort_values("metric", ascending=False)
+           .head(int(top_n_labels))
+    )
 
-        title = f"{legend_title} by Pickup Zone"
-        if map_hour != "All":
-            title += f" — hour {map_hour}"
-        elif hour_filter and len(hour_filter) < len(hours):
-            title += f" — hours {hour_filter}"
-        ax.set_title(title)
+    for _, row in top.iterrows():
+        geom = row["geometry"]
+        if geom is None:
+            continue
 
-        st.pyplot(fig, clear_figure=True)
+        try:
+            label_point = geom.representative_point()
+        except Exception:
+            label_point = geom.centroid
 
-    st.markdown("---")
+        ax.annotate(
+            f"{int(row['LocationID'])}\n{row['metric']:.2f}",
+            xy=(label_point.x, label_point.y),
+            xytext=(0, 0),
+            textcoords="offset points",
+            ha="center", va="center",
+            fontsize=8, weight="bold", color="black",
+            zorder=10,
+            path_effects=[pe.withStroke(linewidth=2, foreground="white")]
+        )
+
+# ✅ place this AFTER the loop (still inside `if shp_file_path:`)
+title = f"{legend_title} by Pickup Zone"
+if map_hour != "All":
+    title += f" — hour {map_hour}"
+elif hour_filter and len(hour_filter) < len(hours):
+    title += f" — hours {hour_filter}"
+ax.set_title(title)
+
+st.pyplot(fig, clear_figure=True)
+
+
+st.markdown("---")
 
     
-    st.subheader("📈 Peak-Cost by hour")
+st.subheader("📈 Peak-Cost by hour")
 
     
-    where_hour = ""
-    if hour_filter and len(hour_filter) < len(hours):
+where_hour = ""
+if hour_filter and len(hour_filter) < len(hours):
         where_hour = f" AND hour IN ({','.join(map(str, hour_filter))})"
 
-    UC2 = con.execute(f"""
+UC2 = con.execute(f"""
         SELECT
           hour,
           COUNT(*) AS trips,
@@ -313,7 +338,7 @@ with tab3:
         ORDER BY hour;
     """).fetchdf()
 
-    chart2 = (
+chart2 = (
         alt.Chart(UC2)
         .mark_line(point=True)
         .encode(
@@ -323,13 +348,13 @@ with tab3:
         )
         .properties(height=360)
     )
-    st.altair_chart(chart2, use_container_width=True)
-    st.dataframe(UC2, use_container_width=True)
+st.altair_chart(chart2, use_container_width=True)
+st.dataframe(UC2, use_container_width=True)
 
     
-    st.subheader("Price per mile by time buckets")
+st.subheader("Price per mile by time buckets")
 
-    UC3 = con.execute(f"""
+UC3 = con.execute(f"""
         SELECT
           time_bucket,
           COUNT(*) AS trips,
@@ -357,7 +382,7 @@ with tab3:
           END;
     """).fetchdf()
 
-    chart3 = (
+chart3 = (
         alt.Chart(UC3)
         .mark_bar()
         .encode(
@@ -367,8 +392,8 @@ with tab3:
         )
         .properties(height=360)
     )
-    st.altair_chart(chart3, use_container_width=True)
-    st.dataframe(UC3, use_container_width=True)
+st.altair_chart(chart3, use_container_width=True)
+st.dataframe(UC3, use_container_width=True)
 
 
 
