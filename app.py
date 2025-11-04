@@ -82,7 +82,7 @@ def ensure_spatial_loaded(con):
 
 
 
-tab1, tab2, tab3 = st.tabs(["Avg Trip Duration", "Frequent Routes", "Tip Map & Pricing"])
+tab1, tab2, tab3, tab4 = st.tabs(["Avg Trip Duration", "Frequent Routes", "Tip Map & Pricing", "Cost Analysis & Top Pickup Zones"])
 
 
 
@@ -215,8 +215,11 @@ with tab3:
         ensure_spatial_loaded(con)
         shp_path_fixed = shp_file_path.replace("\\", "/")
         zones = con.execute(f"""
-            SELECT CAST("LocationID" AS INTEGER) AS LocationID,
-                   ST_AsText(geom) AS wkt
+            SELECT 
+                CAST("LocationID" AS INTEGER) AS LocationID,
+                "zone" AS zone,
+                "borough" AS borough,
+                ST_AsText(ST_Transform(geom, 'EPSG:2263', 'EPSG:4326')) AS wkt
             FROM ST_Read('{shp_path_fixed}');
         """).fetchdf()
 
@@ -372,6 +375,191 @@ with tab3:
     st.dataframe(UC3, use_container_width=True)
 
 
+with tab4:
+    st.subheader("Cost Analysis & Top Pickup Zones")
+    
+    st.text("Cost per Taxi Type Plots:")
+    st.write("These plots show the average cost amount grouped by taxi type (yellow, green and For-Hire-Vehicles), first in total dollar amounts and secondly divided by the driven miles.")
+    
+    where_hour = ""
+    if hour_filter and len(hour_filter) < len(hours):
+        where_hour = f" AND hour IN ({','.join(map(str, hour_filter))})"
 
+    @st.cache_data(show_spinner=False)
+    def load_type_costs(_con, hour_clause):
+        df = _con.execute(f"""
+            SELECT 
+                type,
+                AVG(cost) AS avg_cost
+            FROM trips
+            WHERE cost > 0 {hour_clause}
+            GROUP BY type
+            ORDER BY type
+        """).fetchdf()
+        return df
+
+    df_type1 = load_type_costs(con, where_hour)
+
+    if df_type1.empty:
+        st.warning("No cost data found for selected filters.")
+    else:
+        st.subheader("Average cost amount per trip type")
+        st.bar_chart(
+            df_type1.set_index("type")["avg_cost"],
+            height=400,
+            use_container_width=True)
+        
+        st.caption("Each bar shows the average cost amount (USD) per trip type.")
+        st.write("**Average cost values (USD):**")
+        for _, row in df_type1.iterrows():
+            st.write(f"- {row['type']}: ${row['avg_cost']:.2f}")
+        
+
+    @st.cache_data(show_spinner=False)
+    def load_type_per_mile(_con, hour_clause):
+        df = _con.execute(f"""
+            SELECT 
+                type,
+                AVG(
+                    CASE 
+                        WHEN distance > 0 
+                        THEN cost / distance 
+                        ELSE NULL 
+                    END
+                ) AS cost_per_mile
+            FROM trips
+            WHERE cost > 0 AND distance > 0 {hour_clause}
+            GROUP BY type
+            ORDER BY type
+        """).fetchdf()
+        return df
+
+    df_type2 = load_type_per_mile(con, where_hour)
+
+    if df_type2.empty:
+        st.warning("No per-mile cost data found for selected filters.")
+    else:
+        st.subheader("Average cost per mile by trip type")
+        st.bar_chart(
+            df_type2.set_index("type")["cost_per_mile"],
+            height=400,
+            use_container_width=True)
+        st.caption("Each bar shows the average cost per mile (USD) per trip type.")
+        st.write("**Average cost per mile (USD):**")
+        for _, row in df_type2.iterrows():
+            st.write(f"- {row['type']}: ${row['cost_per_mile']:.2f}")
+    
+
+    st.markdown("---")
+    st.text("Map plot:")
+    st.write("This plot shows the 10 taxi zones with the most pickups with their respective counts of started trips in the data.")
+
+    @st.cache_data(show_spinner=False)
+    def load_zone_trip_counts(_con, hour_clause):
+        return _con.execute(f"""
+            SELECT 
+                PULocationID AS LocationID,
+                COUNT(*) AS count
+            FROM trips
+            WHERE PULocationID IS NOT NULL {hour_clause}
+            GROUP BY PULocationID
+            ORDER BY count DESC
+        """).fetchdf()
+
+    df_zones = load_zone_trip_counts(con, where_hour)
+
+    shp_default = os.path.join(os.getcwd(), "shape")
+    shp_path_map = st.text_input("Shapefile path for map", value=shp_default, key="vendor_shp")
+
+    shp_file_path = resolve_shapefile_path(shp_path_map)
+    if not shp_file_path:
+        st.error(f"Shapefile not found at: {shp_path_map}")
+    else:
+        ensure_spatial_loaded(con)
+        shp_path_fixed = shp_file_path.replace("\\", "/")
+        
+        zones = con.execute(f"""
+            SELECT 
+                CAST("LocationID" AS INTEGER) AS LocationID,
+                "zone" AS zone,
+                "borough" AS borough,
+                ST_AsText(geom) AS wkt
+            FROM ST_Read('{shp_path_fixed}');
+        """).fetchdf()
+        
+        gdf = zones.merge(df_zones, on="LocationID", how="left")
+        gdf["count"] = gdf["count"].fillna(0)
+        gdf["geometry"] = gdf["wkt"].apply(lambda t: from_wkt(t) if t else None)
+
+        top_10_location_ids = gdf.sort_values("count", ascending=False).head(10)["LocationID"].tolist()
+        
+        fig3, ax3 = plt.subplots(1, 1, figsize=(12, 8))
+        
+        top_zones = (
+            gdf[['LocationID', 'zone', 'count']]
+            .sort_values('count', ascending=False)
+            .head(10)
+            .reset_index(drop=True)
+        )
+        top_zones["rank"] = range(1, 11)
+
+        # Create lookup for rank by LocationID
+        rank_lookup = dict(zip(top_zones["LocationID"], top_zones["rank"]))
+                
+        for idx, row in gdf.iterrows():
+            geom = row['geometry']
+            if geom is None:
+                continue
+                
+            if isinstance(geom, ShapelyPolygon):
+                x, y = geom.exterior.coords.xy
+                ax3.fill(x, y, color='lightblue', edgecolor='black', linewidth=0.5, alpha=0.7)
+            elif isinstance(geom, MultiPolygon):
+                for poly in geom.geoms:
+                    x, y = poly.exterior.coords.xy
+                    ax3.fill(x, y, color='lightblue', edgecolor='black', linewidth=0.5, alpha=0.7)
+                    
+        for idx, row in gdf.iterrows():
+            if row['LocationID'] in top_10_location_ids and row['geometry'] is not None:
+                geom = row['geometry']
+                dark_color = '#2B6CB0'  
+                if isinstance(geom, ShapelyPolygon):
+                    x, y = geom.exterior.coords.xy
+                    ax3.fill(x, y, color=dark_color, edgecolor='black', linewidth=0.8, alpha=0.9)
+                elif isinstance(geom, MultiPolygon):
+                    for poly in geom.geoms:
+                        x, y = poly.exterior.coords.xy
+                        ax3.fill(x, y, color=dark_color, edgecolor='black', linewidth=0.8, alpha=0.9)
+        
+        # for idx, row in gdf.iterrows():
+        #     if row['LocationID'] in top_10_location_ids and row['geometry'] is not None:
+        #         centroid = row['geometry'].centroid
+        #         ax3.text(centroid.x, centroid.y, 
+        #                 str(int(row['count'])), ha='center', va='center',fontsize=8, fontweight='bold')
+        
+        for idx, row in gdf.iterrows():
+            if row['LocationID'] in rank_lookup and row['geometry'] is not None:
+                centroid = row['geometry'].centroid
+                rank = rank_lookup[row['LocationID']]
+                ax3.text(
+                    centroid.x, centroid.y,
+                    str(rank),
+                    ha='center', va='center',
+                    fontsize=10, fontweight='bold',
+                    color='white'
+                )
+        
+        ax3.set_title("Top 10 Pickup Zones", fontsize=16, fontweight='bold')
+        ax3.set_xticks([])
+        ax3.set_yticks([])
+        ax3.set_aspect('equal')
+        
+        st.pyplot(fig3)
+        
+        st.subheader("Top 10 Pickup Zones by Trip Count")
+        top_zones = gdf[['LocationID', 'zone', 'count']].sort_values('count', ascending=False).head(10)
+        top_zones["ranking"] = top_zones["count"].rank(method="dense", ascending=False)
+        top_zones = top_zones[["ranking", "zone", "count"]]
+        st.dataframe(top_zones, use_container_width=True)
 
 st.caption("Alle Queries laufen direkt auf DuckDB. Shapefile wird lokal gelesen (DuckDB Spatial).")
