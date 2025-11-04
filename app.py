@@ -503,7 +503,6 @@ with tab4:
         )
         top_zones["rank"] = range(1, 11)
 
-        # Create lookup for rank by LocationID
         rank_lookup = dict(zip(top_zones["LocationID"], top_zones["rank"]))
                 
         for idx, row in gdf.iterrows():
@@ -530,12 +529,6 @@ with tab4:
                     for poly in geom.geoms:
                         x, y = poly.exterior.coords.xy
                         ax3.fill(x, y, color=dark_color, edgecolor='black', linewidth=0.8, alpha=0.9)
-        
-        # for idx, row in gdf.iterrows():
-        #     if row['LocationID'] in top_10_location_ids and row['geometry'] is not None:
-        #         centroid = row['geometry'].centroid
-        #         ax3.text(centroid.x, centroid.y, 
-        #                 str(int(row['count'])), ha='center', va='center',fontsize=8, fontweight='bold')
         
         for idx, row in gdf.iterrows():
             if row['LocationID'] in rank_lookup and row['geometry'] is not None:
