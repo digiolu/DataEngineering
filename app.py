@@ -376,9 +376,7 @@ with tab3:
 
 
 with tab4:
-    st.subheader("Cost Analysis & Top Pickup Zones")
-    
-    st.text("Cost per Taxi Type Plots:")
+    st.subheader("Cost Analysis & Top Pickup Zones", divider="gray")
     st.write("These plots show the average cost amount grouped by taxi type (yellow, green and For-Hire-Vehicles), first in total dollar amounts and secondly divided by the driven miles.")
     
     where_hour = ""
@@ -414,7 +412,6 @@ with tab4:
         for _, row in df_type1.iterrows():
             st.write(f"- {row['type']}: ${row['avg_cost']:.2f}")
         
-
     @st.cache_data(show_spinner=False)
     def load_type_per_mile(_con, hour_clause):
         df = _con.execute(f"""
@@ -449,10 +446,9 @@ with tab4:
         for _, row in df_type2.iterrows():
             st.write(f"- {row['type']}: ${row['cost_per_mile']:.2f}")
     
-
     st.markdown("---")
-    st.text("Map plot:")
-    st.write("This plot shows the 10 taxi zones with the most pickups with their respective counts of started trips in the data.")
+    st.subheader("Top 10 Pickup Zones by Trip Count:")
+    st.write("This plot shows the 10 taxi zones where the most pickups happen.")
 
     @st.cache_data(show_spinner=False)
     def load_zone_trip_counts(_con, hour_clause):
@@ -495,12 +491,7 @@ with tab4:
         
         fig3, ax3 = plt.subplots(1, 1, figsize=(12, 8))
         
-        top_zones = (
-            gdf[['LocationID', 'zone', 'count']]
-            .sort_values('count', ascending=False)
-            .head(10)
-            .reset_index(drop=True)
-        )
+        top_zones = (gdf[['LocationID', 'zone', 'count']].sort_values('count', ascending=False).head(10).reset_index(drop=True))
         top_zones["rank"] = range(1, 11)
 
         rank_lookup = dict(zip(top_zones["LocationID"], top_zones["rank"]))
@@ -509,7 +500,6 @@ with tab4:
             geom = row['geometry']
             if geom is None:
                 continue
-                
             if isinstance(geom, ShapelyPolygon):
                 x, y = geom.exterior.coords.xy
                 ax3.fill(x, y, color='lightblue', edgecolor='black', linewidth=0.5, alpha=0.7)
@@ -534,13 +524,9 @@ with tab4:
             if row['LocationID'] in rank_lookup and row['geometry'] is not None:
                 centroid = row['geometry'].centroid
                 rank = rank_lookup[row['LocationID']]
-                ax3.text(
-                    centroid.x, centroid.y,
-                    str(rank),
-                    ha='center', va='center',
-                    fontsize=10, fontweight='bold',
-                    color='white'
-                )
+                ax3.text(centroid.x, centroid.y,str(rank),
+                         ha='center', va='center',
+                         fontsize=10, fontweight='bold', color='white')
         
         ax3.set_title("Top 10 Pickup Zones", fontsize=16, fontweight='bold')
         ax3.set_xticks([])
@@ -549,7 +535,6 @@ with tab4:
         
         st.pyplot(fig3)
         
-        st.subheader("Top 10 Pickup Zones by Trip Count")
         top_zones = gdf[['LocationID', 'zone', 'count']].sort_values('count', ascending=False).head(10)
         top_zones["ranking"] = top_zones["count"].rank(method="dense", ascending=False)
         top_zones = top_zones[["ranking", "zone", "count"]]
